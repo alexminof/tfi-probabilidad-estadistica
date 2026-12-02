@@ -1,0 +1,408 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\let\savedpercent\%
+\usepackage[spanish,es-noshorthands]{babel}
+\let\%\savedpercent
+\AtBeginDocument{\let\%\savedpercent}
+\addto\captionsspanish{\renewcommand{\tablename}{Tabla}}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\usepackage{enumitem}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlist{itemsep=2pt,topsep=2pt}
+\setlist[description]{itemsep=1pt,parsep=0pt,topsep=3pt}
+
+\newcommand{\fuente}{\raggedright Fuente: Elaboración propia en base al dataset del Titanic (Kaggle, ``Titanic: Machine Learning from Disaster'').}
+
+\title{\textbf{Trabajo Final Integrador}\\Probabilidad y Estadística con datos reales}
+\author{
+  \small Tecnicatura Universitaria en Programación --- UTN F.R. Resistencia
+}
+\date{\today}
+
+\begin{document}
+
+\input{generado.tex}
+
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent
+Este informe integra las Unidades 1, 2, 4 y 5 del programa (con el conteo de la Unidad~3)
+sobre una población finita y conocida: los \vNPob{} pasajeros del RMS Titanic registrados
+en la base de trabajo. Se describe la variable tarifa (\texttt{Fare}), se derivan
+probabilidades marginales, conjuntas y condicionales, se aplica la regla de la probabilidad
+total y el teorema de Bayes, y se construyen y contrastan modelos discretos (binomial,
+hipergeométrico y de Poisson) contra los datos y contra simulaciones. La ventaja de trabajar
+con la población completa es que cada modelo puede verificarse: siempre se puede medir
+cuánto se aleja de la realidad. Todos los cálculos son reproducibles con una semilla fija
+(\textbf{2026}) y varianza poblacional (\texttt{ddof=0}).
+\end{abstract}
+
+\section{Introducción y pregunta de interés}
+
+El evento de interés es \textbf{B = ``el pasajero sobrevivió''}. En la población,
+$P(B) = \vpB = \vpBpct\,\%$ (\vKB{} de \vNPob{} pasajeros). La pregunta que guía el trabajo es:
+\emph{¿la probabilidad de sobrevivir dependía del sexo y de la clase del pasaje, y qué
+categoría de clase concentra la mayor probabilidad de supervivencia una vez que sabemos que
+la persona sobrevivió?} La elección del Titanic permite estudiar un fenómeno históricamente
+documentado (la política ``mujeres y niños primero'') sobre el cual existen patrones fuertes
+y verificables, lo que hace visible el contraste entre lo que dicen los datos y lo que
+postulan los modelos.
+
+\section{Parte 1 --- Manejo y preparación de datos}
+
+La base original tiene \vNPob{} filas y 12 columnas; la unidad de análisis es \emph{un
+pasajero del RMS Titanic} (una fila = una persona). La Tabla~\ref{tab:calidad} resume la
+calidad de las seis variables de rol antes de la limpieza.
+
+\begin{table}[H]
+\centering
+\caption{Calidad de datos de las seis variables de rol (base original).}
+\label{tab:calidad}
+{\small\TabCalidad}
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\paragraph{Limpieza y decisiones.}
+La función \texttt{preparar(df)} aplica todos los filtros y devuelve la población limpia
+\texttt{df\_pob}. Las decisiones fueron: (i)~convertir los códigos de no respuesta
+($-9,-1,99,999$) en \texttt{NaN}, verificando con código que \emph{ninguno} aparece en las
+columnas de medición (la base codifica la no respuesta con celdas vacías); (ii)~descartar
+\texttt{Cabin} (78,2\,\% de faltantes) y \texttt{Name} (dato personal identificable, no es una
+variable); (iii)~imputar \texttt{Age} (177 faltantes, 19,9\,\%) con la mediana de su celda
+\texttt{Pclass}$\times$\texttt{Sex}, marcando cada imputación en la columna
+\texttt{age\_imputada}; (iv)~imputar el único faltante de \texttt{Fare} con la mediana de su
+clase; (v)~usar \texttt{PassengerId} como índice entero; (vi)~derivar
+\texttt{familiares\_a\_bordo} $=$ \texttt{SibSp}$+$\texttt{Parch}, \texttt{w\_grupo} (W
+agrupada en 4 intervalos con \texttt{pd.cut}) y \texttt{o\_3} (la clase en tres categorías
+ordenadas; al tener \texttt{Pclass} exactamente tres, \texttt{o\_3} coincide con ella). Se
+incluyeron \texttt{assert} que validan que ninguna variable de rol quede vacía, que el índice
+sea único y entero, que \texttt{Fare} no sea negativa, que \texttt{Survived} sea booleano y
+que $P(B)\in[2\,\%,50\,\%]$. La población final conserva \textbf{\vNPob{} filas}.
+
+\section{Parte 2 --- Estadística descriptiva}
+
+\subsection{Medidas resumen de X y W}
+
+La Tabla~\ref{tab:resumen} reúne las medidas de posición, dispersión y forma de las dos
+variables cuantitativas. Las funciones \texttt{media}, \texttt{varianza\_pob},
+\texttt{mediana} y \texttt{cuantil} se programaron sin usar las de pandas/numpy y coinciden
+exactamente con \texttt{mean()}, \texttt{var(ddof=0)} y \texttt{median()}.
+
+\begin{table}[H]
+\centering
+\caption{Medidas resumen de $X=$~\texttt{Fare} (tarifa, en £) y $W=$~familiares a bordo. Varianza y desvío con \texttt{ddof=0}.}
+\label{tab:resumen}
+\TabResumen
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\paragraph{Lectura de la forma y la dispersión.}
+$X$ es fuertemente asimétrica positiva (asimetría $=\vFareSkew$): la media
+($\vFareMedia$~£) supera a la mediana ($\vFareMediana$~£) porque una minoría de pasajes de
+lujo estira el promedio hacia arriba. En cambio $W$ se concentra en cero (la mediana es $0$
+frente a una media de $\vWMedia$). En unidades \emph{absolutas} el desvío de $X$
+($\vFareDesv$~£) aplasta al de $W$ ($\vWDesv$), pero los desvíos no son conmensurables
+(libras contra personas): al comparar en unidades \emph{relativas} con el coeficiente de
+variación, $W$ resulta incluso más dispersa que $X$ ($\vWCV\,\%$ frente a $\vFareCV\,\%$).
+Ese es justamente el motivo por el que se usa el CV.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{p2_histograma_fare.png}
+\caption{Histograma de $X=$~\texttt{Fare} con 11 clases (regla de Sturges). El 80,81\,\% de los pasajes cae en el primer intervalo $[0;\ 46{,}58)$~£.}
+\label{fig:hist}
+\par\smallskip{\footnotesize \fuente}
+\end{figure}
+
+\paragraph{Valores atípicos.}
+La regla de Tukey con $Q_1=7{,}91$~£ y $Q_3=31{,}00$~£ (RIC $=23{,}09$~£) deja
+\textbf{\voutliers{} casos atípicos} (\voutlierspct\,\%) por encima de $65{,}63$~£. No son
+errores de carga: corresponden mayoritariamente a pasajeros de 1.ª clase con tarifas altas
+repartidas en grupos que comparten camarote, y por eso \emph{no se eliminan}.
+
+\subsection{Comparación de $X$ según $G$ y relación entre $O$ y $G$}
+
+\begin{table}[H]
+\centering
+\caption{Tabla de contingencia $O$ (\texttt{Pclass}) $\times$ $G$ (\texttt{Sex}) en frecuencias absolutas.}
+\label{tab:oporg}
+\TabOporG
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{p2_boxplot_por_sexo.png}
+\caption{Diagramas de caja de $X=$~\texttt{Fare} por sexo ($G$). La mediana femenina supera a la masculina.}
+\label{fig:boxsexo}
+\par\smallskip{\footnotesize \fuente}
+\end{figure}
+
+La diferencia de \emph{medias} de $X$ entre mujeres y hombres es $+18{,}96$~£
+($+74{,}27\,\%$), mientras que la diferencia de \emph{medianas} es $+12{,}50$~£
+($+119{,}05\,\%$). La diferencia de medianas es la más representativa: con asimetría positiva
+fuerte la media está empujada por los pasajes de lujo y describe mal al pasajero típico. En
+valores absolutos la brecha de medias parece mayor, pero en términos relativos la de medianas
+es casi el doble. Además, la Tabla~\ref{tab:oporg} muestra que la composición por clase
+\emph{no es la misma} en ambos sexos (el 29,94\,\% de las mujeres viajaba en 1.ª clase frente
+al 21,14\,\% de los hombres), de modo que clase y sexo están confundidos: la brecha de tarifa
+no debe leerse como efecto puro del sexo.
+
+\section{Parte 3 --- Conteo y probabilidad en la población}
+
+El experimento es elegir al azar una fila de \texttt{df\_pob}; $\Omega$ son todas las filas y
+las probabilidades son frecuencias relativas (definición clásica de Laplace). Se toma
+$A=$~``el pasajero es de sexo femenino'' ($|A|=\vNfem$).
+
+\begin{table}[H]
+\centering
+\caption{Tabla $G\times B$ en frecuencias absolutas con totales marginales.}
+\label{tab:gporb}
+\TabGporB
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\paragraph{Probabilidades y dependencia.}
+Construyendo los eventos con conjuntos y calculando como $\lvert E\rvert/\lvert\Omega\rvert$
+se obtiene $P(A)=0{,}3524$, $P(B)=\vpB$, $P(A\cap B)=\vPAinterB$ y
+$P(A\cup B)=\vPAunB$, verificándose exactamente la regla de la suma
+$P(A\cup B)=P(A)+P(B)-P(A\cap B)$ y la ley de De Morgan
+($\lvert(A\cup B)^{\mathsf c}\rvert=\lvert A^{\mathsf c}\cap B^{\mathsf c}\rvert=468$).
+Las condicionales son $P(B\mid A)=\vPBdadoA$ (mujer) y $P(B\mid A^{\mathsf c})=\vpBmas$
+(hombre), mientras que $P(A\mid B)=\vPAdadoB$. Estas dos últimas son distintas
+($0{,}742$ frente a $0{,}681$): ``ser mujer daba 74\,\% de chances de salvarse'' no es lo
+mismo que ``el 68\,\% de los que se salvaron eran mujeres''. Como $P(B\mid A)=\vPBdadoA$ está
+muy lejos de $P(B)=\vpB$ y $P(A\cap B)=\vPAinterB\neq P(A)P(B)=0{,}1353$, los eventos $A$ y
+$B$ \textbf{no son independientes}. Conviene diferenciar esto de la \emph{exclusión mutua}:
+$A$ y ``ser hombre'' son mutuamente excluyentes ($P=0$) pero no independientes, mientras que
+$A$ y $B$ no son ni excluyentes ni independientes.
+
+\paragraph{Conteo sin reposición.}
+Al elegir $2$ casos sin reposición, $\lvert\Omega\rvert=\binom{891}{2}=396\,495$ y
+$P(\text{al menos un }B)=1-\binom{549}{2}/\binom{891}{2}=\vPcomboDos$. Para $5$ casos,
+$P(\text{al menos un }B)=\vPcomboCinco$. La probabilidad crece con $n$ porque cada caso adicional
+agrega una oportunidad de éxito y el complemento ``ninguno con $B$'' se encoge.
+
+\paragraph{Verificación por simulación.}
+Con \texttt{rng.choice} y semilla fija se simularon $10\,000$ extracciones con reposición.
+La estimación de $P(B)$ fue $0{,}3829$ (error $-0{,}0009$) y la de $P(B\mid A)$ fue
+$0{,}7419$ (error $-0{,}0001$), del orden del error de Monte Carlo ($\approx 1/\sqrt{10\,000}$).
+La Figura~\ref{fig:convergencia} muestra la frecuencia relativa acumulada estabilizándose
+alrededor de $P(B)$: es la ley de los grandes números en acción.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{p3_convergencia.png}
+\caption{Convergencia de la frecuencia relativa acumulada de $B$ hacia $P(B)=\vpB$ a lo largo de las $10\,000$ extracciones simuladas.}
+\label{fig:convergencia}
+\par\smallskip{\footnotesize \fuente}
+\end{figure}
+
+\section{Parte 4 --- Probabilidad total y teorema de Bayes}
+
+Se usa \texttt{o\_3} como partición $E_1,E_2,E_3$ de la población. Se verificó con código que
+las tres categorías son mutuamente excluyentes y colectivamente exhaustivas ($\lvert E_1\rvert=\vNuno$,
+$\lvert E_2\rvert=\vNdos$, $\lvert E_3\rvert=\vNtres$, suma $\vNPob$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.54\textwidth]{p4_arbol_bayes.png}
+\caption{Diagrama de árbol de la partición por clase: en cada rama, la prioridad $P(E_i)$ y la verosimilitud $P(B\mid E_i)$; las seis hojas suman $1$.}
+\label{fig:arbol}
+\par\smallskip{\footnotesize \fuente}
+\end{figure}
+
+La probabilidad total reproduce $P(B)$ de la Parte~3:
+\[
+P(B)=\sum_i P(E_i)\,P(B\mid E_i)=\vpriorA\cdot\vverA+\vpriorB\cdot\vverB+\vpriorC\cdot\vverC=\vpB,
+\]
+coincidiendo al orden de $10^{-10}$. La Tabla~\ref{tab:bayes} aplica la función
+\texttt{bayes(priori, verosimilitud)} y se contrastó con
+\texttt{pd.crosstab(\ldots, normalize='columns')}.
+
+\begin{table}[H]
+\centering
+\caption{Tabla de Bayes: distribución a posteriori de la clase dado que el pasajero sobrevivió.}
+\label{tab:bayes}
+\TabBayes
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\paragraph{Tasa frente a volumen.}
+La 1.ª clase tenía la mayor \emph{tasa} de supervivencia ($\vverA$), pero era sólo el
+$\vpriorA$ de la población; la 3.ª clase tenía la menor tasa ($\vverC$) pero, al ser el
+$\vpriorC$ de los pasajeros, igual aportó $119$ sobrevivientes (frente a $136$ de 1.ª y $87$
+de 2.ª). Al condicionar por $B$, la posteriori de 1.ª clase sube a $\vpostA$, muy por encima
+de su priori: la evidencia ``sobrevivió'' es mucho más probable en 1.ª que en 3.ª. La lección
+del teorema de Bayes es que \emph{una tasa alta no alcanza para explicar el total}: el peso de
+la categoría en la población (la priori) es lo que convierte una tasa en volumen.
+
+\section{Parte 5 --- Variables aleatorias discretas y modelos}
+
+\subsection{Variable aleatoria empírica $Y$}
+
+Sea $Y=$ cantidad de sobrevivientes en un grupo de reserva (unidad $U=$~\texttt{Ticket})
+elegido al azar. La población se reparte en \vYunidades{} unidades. La función de masa
+empírica $p(y)$ cumple los dos axiomas ($p(y)\ge 0$ y $\sum_y p(y)=1$), y desde la tabla se
+obtiene $E(Y)=\vEY$ y $\mathrm{Var}(Y)=\vVarY$, que coinciden exactamente con la media y la
+varianza (\texttt{ddof=0}) de los datos. Las probabilidades pedidas son
+$P(Y=0)=0{,}6182$, $P(Y\ge 1)=0{,}3818$, $P(Y\le 1)=0{,}9046$ y $P(Y>1)=0{,}0954$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{p5_pmf_fda_empirica.png}
+\caption{Función de masa empírica $p(y)$ (bastones) y función de distribución acumulada $F(y)$ (escalonada) de $Y$.}
+\label{fig:pmf}
+\par\smallskip{\footnotesize \fuente}
+\end{figure}
+
+\subsection{Binomial, hipergeométrica y población chica}
+
+Se eligen $10$ casos con reposición: $Z\sim\text{Binomial}(n=10,\ p=\vpB)$, con
+$E(Z)=\vbinE$ y $\mathrm{Var}(Z)=\vbinVar$ (desvío $1{,}5379$). Como $p<0{,}5$, la PMF tiene
+cola a la derecha. Sin reposición, $X\sim\text{Hipergeométrica}(N=891,\ K=342,\ n=10)$, con la
+misma esperanza y $\mathrm{Var}(X)=\vhiperVar$. La fracción de muestreo $n/N=1{,}12\,\%$
+cumple la regla del $5\,\%$, así que binomial e hipergeométrica difieren como máximo en
+$\vmaxdiffC$ (Tabla~\ref{tab:binhiper}).
+
+En la población chica (1.ª clase: $N=216$, $K=136$, $n=43$, $p=0{,}6296$) la fracción de
+muestreo es del $19{,}91\,\%$: la binomial ya no sirve como aproximación. El factor de
+corrección por población finita es $(N-n)/(N-1)=\vfactorCH$ y la varianza hipergeométrica
+($\vvarHch$) es exactamente ese factor por la binomial ($\vvarBch$); la diferencia máxima
+entre PMF sube a $\vmaxdiffS$.
+
+\begin{table}[H]
+\centering
+\caption{Comparación binomial vs.\ hipergeométrica, población completa ($N=891$) y población chica ($N=216$).}
+\label{tab:binhiper}
+\TabBinomHiper
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\subsection{Poisson}
+
+Se ajusta Poisson con $\lambda=E(Y)=\vEY$ al conteo $Y$ por unidad. La razón
+$\mathrm{Var}/\text{Media}=\vratioY$ está razonablemente cerca de $1$, así que la
+equidispersión se cumple de forma aproximada. Pero el ajuste \emph{no es perfecto}
+(Tabla~\ref{tab:poisson}): Poisson subestima la cola derecha ($y\ge 3$) y sobreestima el
+valor $1$. El supuesto que falla es la \emph{homogeneidad de la unidad}: los grupos de reserva
+no son iguales (hay de $1$ a más de $7$ personas) y dentro de una familia la supervivencia
+está correlacionada, mientras que Poisson supone eventos independientes con tasa constante.
+
+\begin{table}[H]
+\centering
+\caption{Frecuencia observada de unidades por cantidad de sobrevivientes vs.\ esperada bajo Poisson($\lambda=\vEY$).}
+\label{tab:poisson}
+\TabPoisson
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\paragraph{Aproximación de Poisson a la binomial.}
+Para $n=100$ se compara la binomial, con $p=\vpB$, contra la Poisson, con
+$\lambda=100\cdot\vpB$, en $P(Z\le k)$. La
+condición $p\le 0{,}05$ \emph{no} se cumple ($p=\vpB$), de modo que el error es apreciable: la
+distribución exacta correcta es la binomial (y la hipergeométrica si el muestreo fuera sin
+reposición). El uso legítimo de Poisson en este trabajo es modelar el \emph{conteo} de
+sobrevivientes por unidad, no aproximar una binomial con $p$ grande.
+
+\subsection{Verificación por simulación}
+
+Con \texttt{rng.choice} y semilla fija se extrajeron $10\,000$ muestras de $n=10$ con
+reposición y otras $10\,000$ sin reposición, contando en cada una los casos con $B$. La
+Figura~\ref{fig:simulacion} compara las frecuencias relativas simuladas con las PMF teóricas:
+las barras simuladas quedan pegadas a sus modelos, y donde los dos modelos difieren (la
+dispersión) la simulación reproduce esa diferencia, no la borra.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{p5_simulacion_modelos.png}
+\caption{Frecuencias relativas simuladas (10\,000 réplicas) frente a las PMF binomial e hipergeométrica teóricas.}
+\label{fig:simulacion}
+\par\smallskip{\footnotesize \fuente}
+\end{figure}
+
+\paragraph{Árbol de decisión de la unidad.}
+\begin{itemize}
+\item \textbf{6.1 --- $Y$ (sobrevivientes por grupo):} PMF empírica; no se postula modelo
+teórico, sólo se describe $p(y)$, $F(y)$, $E(Y)$ y $\mathrm{Var}(Y)$.
+\item \textbf{6.2 --- $Z$ (10 extracciones con reposición):} Binomial$(10,p)$; ensayos de
+Bernoulli independientes con $p$ constante.
+\item \textbf{6.3 --- $X$ (10 extracciones sin reposición):} Hipergeométrica$(N,K,n)$;
+población finita, cada extracción altera la composición.
+\item \textbf{6.3.2 --- Población chica:} Hipergeométrica; con $n/N>5\,\%$ la corrección por
+población finita deja de ser despreciable.
+\item \textbf{6.4 --- Conteo de eventos por unidad:} Poisson$(\lambda)$; tasa constante y
+equidispersión ($\mathrm{Var}/\text{Media}\approx\vratioY$).
+\item \textbf{6.4.1 --- Aproximación a Binomial$(100,p)$:} se descarta Poisson; exige
+$p\le 0{,}05$ y aquí $p=\vpB$.
+\item \textbf{6.5 --- Simulación:} control experimental de los modelos anteriores, no un
+modelo nuevo.
+\end{itemize}
+
+\section{Conclusiones}
+
+Sobre la población de \vNPob{} pasajeros se confirmó que la supervivencia estaba fuertemente
+asociada al sexo ($P(B\mid \text{mujer})=\vPBdadoA$ frente a $\vpBmas$ en hombres) y a la
+clase (de $62{,}96\,\%$ en 1.ª a $24{,}24\,\%$ en 3.ª), sin que ello implique causalidad. El
+teorema de Bayes mostró que la clase con mayor tasa (1.ª) también domina la distribución
+posteriori ($\vpostA$), pero la 3.ª clase aportó un volumen comparable de sobrevivientes por
+su peso poblacional. En los modelos discretos, la binomial describe bien el muestreo con
+reposición y la hipergeométrica el muestreo sin reposición; la diferencia entre ambas crece al
+aumentar $n/N$ y se vuelve crítica en la población chica. Poisson aproxima el conteo por
+unidad de forma razonable pero falla en la cola, y la aproximación de Poisson a la binomial
+con $p=\vpB$ directamente no corresponde. Cada afirmación se contrastó con los datos y con
+simulación, y el notebook reproduce todos los resultados con la semilla fija.
+
+\appendix
+\section{Ficha de la base (anexo)}
+
+\begin{description}[font=\bfseries,style=nextline]
+\item[Nombre:] Titanic --- datos de pasajeros del RMS Titanic (891 registros con etiqueta real de supervivencia).
+\item[Fuente y enlace:] Kaggle, competencia ``Titanic: Machine Learning from Disaster''
+(\url{https://www.kaggle.com/c/titanic}).
+\item[Licencia:] datos de dominio público, de uso libre para fines académicos.
+\item[Fecha de descarga:] 2026.
+\item[Unidad de análisis:] un pasajero del RMS Titanic (una fila = una persona).
+\item[Cantidad de filas y columnas:] \vNPob{} filas $\times$ 12 columnas.
+\item[Pregunta de interés sobre $B$:] ¿la probabilidad de sobrevivir dependía del sexo y de la
+clase del pasaje, y qué categoría de clase concentra la mayor probabilidad condicionada a
+haber sobrevivido?
+\end{description}
+
+\begin{table}[H]
+\centering
+\caption{Asignación de los seis roles de variables.}
+\label{tab:roles}
+{\small
+\begin{tabular}{@{}c >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Rol & Variable & Tipo estadístico & Uso en el TFI \\
+\midrule
+X & \texttt{Fare} & Cuantitativa continua & Descriptiva univariada y bivariada \\
+W & \texttt{familiares\_a\_bordo} $=$ SibSp$+$Parch & Cuantitativa discreta & Descriptiva; evidencia en Bayes \\
+G & \texttt{Sex} & Cualitativa nominal (2 cat.) & Contingencia, comparación de grupos \\
+O & \texttt{Pclass} & Cualitativa ordinal (3 cat., $1<2<3$) & Frecuencias acumuladas; partición para Bayes \\
+B & \texttt{Survived} & Binaria (éxito $=$ sobrevivió) & Probabilidad, Bernoulli, modelos \\
+U & \texttt{Ticket} & Unidad de agrupamiento (681 grupos) & Conteos por unidad (PMF, Poisson) \\
+\bottomrule
+\end{tabular}}
+\par\smallskip{\footnotesize \fuente}
+\end{table}
+
+\noindent\emph{Nota:} la cátedra autorizó expresamente el uso de esta base para este grupo,
+pese a la advertencia general de la consigna sobre bases ``juguete'' muy difundidas.
+
+\end{document}
